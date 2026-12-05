@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel</title>
+<style>
+  :root {
+    --bg: #0e0f10; --panel: #141516; --line: #26282a; --text: #e9e9e7; --muted: #8a8c8e;
+    --alert: #ff4b3e; --ok: #6fcf8a; --amber: #d9a441; --r: 6px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 600; font-size: 15px; }
+  nav { display: flex; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  nav button { background: none; border: 0; padding: 6px 14px; border-radius: 6px; color: var(--muted); cursor: pointer; }
+  nav button[aria-selected="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  body.alert .dot { background: var(--alert); }
+  body.alert .status { color: var(--alert); font-weight: 600; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; padding: 20px; height: calc(100% - 55px); }
+  .left { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  aside { overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding-right: 2px; min-height: 0; }
+
+  #stage {
+    position: relative; background: #000; border: 1px solid var(--line); border-radius: var(--r);
+    aspect-ratio: 16 / 9; max-height: calc(100vh - 55px - 40px - 70px); width: 100%; overflow: hidden;
+  }
+  body.alert #stage { border-color: var(--alert); box-shadow: 0 0 0 1px var(--alert); }
+  #view { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; visibility: hidden; }
+  #view.on { visibility: visible; cursor: crosshair; }
+  .offscreen { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+
+  .banner {
+    position: absolute; left: 0; right: 0; top: 0; display: none; align-items: center; gap: 10px;
+    padding: 9px 14px; background: var(--alert); color: #fff; font-weight: 600; pointer-events: none;
+  }
+  body.alert .banner { display: flex; }
+  .banner i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: blink 1s steps(2, jump-none) infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .banner i { animation: none; } }
+
+  #idle { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: #0b0b0c; }
+  #idle p { margin: 0; color: var(--muted); max-width: 46ch; }
+  #idle.drag { outline: 2px dashed var(--text); outline-offset: -12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+
+  .btn { background: var(--text); color: var(--bg); border: 0; border-radius: var(--r); padding: 9px 16px; font-weight: 600; cursor: pointer; }
+  .btn:hover { filter: brightness(.9); }
+  .btn.ghost { background: none; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .btn.ghost:hover { border-color: var(--muted); filter: none; }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+
+  .bar { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  .bar input[type=range] { flex: 1; min-width: 0; accent-color: var(--text); }
+  .stats { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #msg { margin: 0; min-height: 20px; color: var(--amber); }
+
+  h2 { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  label.row { cursor: pointer; }
+
+  .switch { position: relative; width: 34px; height: 20px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; background: var(--line); border-radius: 10px; transition: background .15s; pointer-events: none; }
+  .switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+  .switch input:checked + span { background: var(--text); }
+  .switch input:checked + span::after { transform: translateX(14px); background: var(--bg); }
+  .switch input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 0; }
+  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; accent-color: var(--text); margin: 4px 0 0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0; }
+
+  #log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  #log li { display: grid; grid-template-columns: 72px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #log li:hover .t { text-decoration: underline; }
+  #log img, #log .ph { width: 72px; height: 44px; object-fit: cover; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); }
+  #log .t { font-weight: 600; }
+  #log .t.fire, #log .t.smoke, #log .t.weapon, #log .t.intrusion, #log .t.fall { color: var(--alert); }
+  #log .m { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #log .empty { grid-template-columns: 1fr; color: var(--muted); cursor: default; }
+  .log-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .log-head div { display: flex; gap: 6px; }
+
+  .foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+  #models { color: var(--muted); font-size: 12px; margin: 0; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(560px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  dialog h3 { margin: 0 0 12px; font-size: 15px; }
+  #tests { list-style: none; margin: 0 0 16px; padding: 0; }
+  #tests li { display: grid; grid-template-columns: 22px 150px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  #tests .pass { color: var(--ok); } #tests .fail { color: var(--alert); } #tests .warn, #tests .skip { color: var(--amber); }
+  #tests .d { color: var(--muted); }
+  #shotdlg { padding: 0; width: auto; max-width: 92vw; }
+  #shotdlg img { display: block; max-width: 92vw; max-height: 86vh; border-radius: 10px; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    #stage { max-height: none; }
+    header { flex-wrap: wrap; gap: 12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Sentinel</span>
+  <nav role="tablist" aria-label="Source">
+    <button role="tab" data-mode="camera" aria-selected="true">Camera</button>
+    <button role="tab" data-mode="file" aria-selected="false">Video file</button>
+    <button role="tab" data-mode="demo" aria-selected="false">Demo</button>
+  </nav>
+  <div class="status" aria-live="polite"><span class="dot"></span><span id="statusText">Clear</span></div>
+</header>
+
+<main>
+  <section class="left">
+    <div id="stage">
+      <video id="video" class="offscreen" playsinline muted></video>
+      <canvas id="view"></canvas>
+      <div class="banner" role="alert"><i></i><span id="bannerText"></span></div>
+      <div id="idle"></div>
+    </div>
+    <div class="bar" id="bar" hidden>
+      <button class="btn small" id="stopBtn">Stop</button>
+      <button class="btn ghost small" id="pauseBtn">Pause</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position">
+      <span class="stats" id="stats"></span>
+    </div>
+    <p id="msg"></p>
+    <input type="file" id="picker" accept=".mp4,.avi,.mov,.mkv,.webm,.m4v,video/*" hidden>
+  </section>
+
+  <aside>
+    <section>
+      <h2>Detectors</h2>
+      <label class="row">Fire and smoke <span class="switch"><input type="checkbox" data-k="fire_smoke"><span></span></span></label>
+      <label class="row">Weapons <span class="switch"><input type="checkbox" data-k="weapon"><span></span></span></label>
+      <label class="row">People <span class="switch"><input type="checkbox" data-k="person"><span></span></span></label>
+      <label class="row">Falls and rapid movement <span class="switch"><input type="checkbox" data-k="fall"><span></span></span></label>
+      <label class="row">Unattended bags <span class="switch"><input type="checkbox" data-k="bag"><span></span></span></label>
+    </section>
+
+    <section>
+      <h2>Minimum confidence</h2>
+      <div class="slider"><span>Fire and smoke</span><output></output><input type="range" min="0.1" max="0.9" step="0.05" data-k="fire_conf"></div>
+      <div class="slider"><span>Weapons</span><output></output><input type="range" min="0.1" max="0.9" step="0.05" data-k="weapon_conf"></div>
+      <div class="slider"><span>People</span><output></output><input type="range" min="0.1" max="0.9" step="0.05" data-k="person_conf"></div>
+      <div class="slider"><span>Bag left alone for</span><output></output><input type="range" min="3" max="30" step="1" data-k="bag_seconds"></div>
+    </section>
+
+    <section>
+      <h2>Restricted zone</h2>
+      <p class="hint" id="zoneHint">Drag on the video to mark an area. Anyone whose feet enter it raises an intrusion alert.</p>
+      <button class="btn ghost small" id="zoneClear" hidden style="margin-top:8px">Clear zone</button>
+    </section>
+
+    <section style="min-height:0">
+      <div class="log-head"><h2>Alerts</h2>
+        <div><button class="btn ghost small" id="exportBtn">Export</button><button class="btn ghost small" id="clearBtn">Clear</button></div>
+      </div>
+      <ul id="log"></ul>
+    </section>
+
+    <div class="foot">
+      <div style="display:flex;gap:8px">
+        <button class="btn ghost small" id="testBtn">Test detectors</button>
+        <button class="btn ghost small" id="muteBtn">Sound on</button>
+      </div>
+      <p id="models">Connecting…</p>
+    </div>
+  </aside>
+</main>
+
+<dialog id="testdlg">
+  <h3>Detector test</h3>
+  <ul id="tests"></ul>
+  <button class="btn" id="testClose">Close</button>
+</dialog>
+<dialog id="shotdlg"><img id="shot" alt="Alert snapshot"></dialog>
+
+<script>
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const video = $('#video'), view = $('#view'), ctx = view.getContext('2d');
+const cap = document.createElement('canvas'), cctx = cap.getContext('2d');
+const NAMES = { fire: 'Fire', smoke: 'Smoke', weapon: 'Weapon', intrusion: 'Intrusion', fall: 'Fall',
+                bag: 'Unattended bag', anomaly: 'Rapid movement' };
+const COLORS = { person: '#e9e9e7', bag: '#d9a441', fire: '#ff7a3d', smoke: '#9aa0a6', weapon: '#ff4b3e' };
+const DEMOS = [{ id: 'fire', title: 'Fire' }, { id: 'smoke', title: 'Smoke' },
+               { id: 'people', title: 'People' }, { id: 'mixed', title: 'People and fire' }];
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+};
+
+const S = {
+  mode: 'camera', running: false, kind: null, token: 0,
+  ws: null, wsTry: 0, seq: 0, sent: new Map(), lastSend: 0, lastAck: 0, lastAdapt: 0, sendW: 480, rtt: 0,
+  ms: 0, fps: 0, progress: 0, paused: false, bitmap: null, chain: Promise.resolve(), meta: null,
+  items: new Map(), active: [], zone: null, drag: null, dragStart: null,
+  muted: store.get('sentinel.muted', false), stream: null, objUrl: null, log: [], snaps: [],
+  settings: Object.assign({ fire_smoke: true, weapon: true, person: true, fall: true, bag: true,
+    fire_conf: 0.4, weapon_conf: 0.4, person_conf: 0.4, bag_seconds: 8 }, store.get('sentinel.settings', {})),
+};
+
+/* ------------------------------------------------------------------ helpers */
+function setMsg(t) { $('#msg').textContent = t || ''; }
+function sendWS(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
+function sendSettings() { sendWS({ t: 'settings', settings: Object.assign({}, S.settings, { zone: S.zone }) }); }
+const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+
+/* ------------------------------------------------------------------ siren */
+const Siren = {
+  ctx: null, osc: null, gain: null, iv: null,
+  unlock() {
+    try {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (e) { /* audio unavailable */ }
+  },
+  start() {
+    if (this.osc || S.muted || !this.ctx) return;
+    const c = this.ctx;
+    this.osc = c.createOscillator(); this.gain = c.createGain();
+    this.osc.type = 'sawtooth'; this.gain.gain.value = 0.0001;
+    this.osc.connect(this.gain); this.gain.connect(c.destination);
+    this.osc.start();
+    this.gain.gain.exponentialRampToValueAtTime(0.14, c.currentTime + 0.05);
+    let hi = false;
+    const tick = () => { if (!this.osc) return; this.osc.frequency.setValueAtTime(hi ? 960 : 720, c.currentTime); hi = !hi; };
+    tick(); this.iv = setInterval(tick, 380);
+  },
+  stop() {
+    if (!this.osc) return;
+    clearInterval(this.iv);
+    const c = this.ctx, o = this.osc, g = this.gain;
+    this.osc = null;
+    try { g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.1); o.stop(c.currentTime + 0.12); } catch (e) { /* already stopped */ }
+  },
+};
+
+/* ------------------------------------------------------------------ alert state */
+function setActive(list) {
+  const key = list.join(',');
+  if (key === S.active.join(',')) return;
+  S.active = list;
+  const on = list.length > 0;
+  document.body.classList.toggle('alert', on);
+  const text = list.map((t) => NAMES[t] || t).join(', ');
+  $('#statusText').textContent = on ? text : 'Clear';
+  $('#bannerText').textContent = on ? `${text} detected` : '';
+  document.title = on ? `${text} - Sentinel` : 'Sentinel';
+  if (on) Siren.start(); else Siren.stop();
+}
+
+/* ------------------------------------------------------------------ results */
+function handleResult(p) {
+  const now = performance.now();
+  S.ms = p.ms; S.fps = p.fps;
+  const upsert = (key, data) => {
+    let it = S.items.get(key);
+    if (!it) { it = Object.assign({ cur: data.box.slice() }, data); S.items.set(key, it); } else Object.assign(it, data);
+    it.seen = now;
+  };
+  const dc = {};
+  for (const d of p.dets) {
+    const n = (dc[d.kind] = (dc[d.kind] || 0) + 1);
+    upsert(`d:${d.kind}:${d.id != null ? d.id : n}`, { kind: d.kind, id: d.id, label: d.label, conf: d.conf, note: d.note, box: d.box, alert: false });
+  }
+  const ac = {};
+  for (const a of p.alerts) {
+    const n = (ac[a.type] = (ac[a.type] || 0) + 1);
+    upsert(`a:${a.type}:${n}`, { kind: a.type, label: a.label, conf: a.conf, box: a.box, alert: true });
+  }
+  setActive(p.active || []);
+  for (const ev of p.events || []) addLog(ev, true);
+}
+
+/* ------------------------------------------------------------------ rendering */
+let lastT = performance.now();
+function frame(t) {
+  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  try { draw(dt, t); } catch (e) { /* never kill the render loop */ }
+  requestAnimationFrame(frame);
+}
+function srcSize() {
+  if (S.kind === 'live' && video.videoWidth) return [video.videoWidth, video.videoHeight];
+  if (S.kind === 'stream' && S.bitmap) return [S.bitmap.width, S.bitmap.height];
+  return null;
+}
+function box(it, W, H) { return [it.cur[0] * W, it.cur[1] * H, (it.cur[2] - it.cur[0]) * W, (it.cur[3] - it.cur[1]) * H]; }
+function tag(text, x, y, color, fg, fs) {
+  ctx.font = `600 ${fs}px ui-sans-serif, system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 10, h = fs + 8;
+  const ty = Math.max(0, y - h);
+  ctx.fillStyle = color; ctx.fillRect(x, ty, w, h);
+  ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 5, ty + h / 2 + 1);
+}
+function draw(dt, t) {
+  const sz = srcSize();
+  view.classList.toggle('on', !!sz);
+  if (!sz) return;
+  if (view.width !== sz[0] || view.height !== sz[1]) { view.width = sz[0]; view.height = sz[1]; }
+  const W = view.width, H = view.height;
+  if (S.kind === 'live') ctx.drawImage(video, 0, 0, W, H); else ctx.drawImage(S.bitmap, 0, 0, W, H);
+
+  const lw = Math.max(2, W / 380), fs = Math.max(11, Math.round(W / 58));
+  const z = S.drag || S.zone;
+  if (z) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,75,62,0.10)'; ctx.strokeStyle = '#ff4b3e'; ctx.lineWidth = lw; ctx.setLineDash([lw * 4, lw * 3]);
+    ctx.fillRect(z[0] * W, z[1] * H, (z[2] - z[0]) * W, (z[3] - z[1]) * H);
+    ctx.strokeRect(z[0] * W, z[1] * H, (z[2] - z[0]) * W, (z[3] - z[1]) * H);
+    ctx.restore();
+    tag('restricted zone', z[0] * W, z[1] * H + fs + 8, '#ff4b3e', '#fff', fs);
+  }
+
+  const k = 1 - Math.exp(-dt * 16);
+  for (const [key, it] of S.items) {
+    if (t - it.seen > 400) { S.items.delete(key); continue; }
+    for (let i = 0; i < 4; i++) it.cur[i] += (it.box[i] - it.cur[i]) * k;
+  }
+  for (const pass of [false, true]) {
+    for (const it of S.items.values()) {
+      if (it.alert !== pass) continue;
+      const [x, y, w, h] = box(it, W, H);
+      const color = it.alert ? '#ff4b3e' : (COLORS[it.kind] || '#e9e9e7');
+      ctx.strokeStyle = color; ctx.lineWidth = it.alert ? lw * 1.8 : lw; ctx.strokeRect(x, y, w, h);
+      const pct = Math.round(it.conf * 100);
+      let text;
+      if (it.alert) text = `${NAMES[it.kind] || it.kind} ${pct}%`;
+      else if (it.kind === 'person') text = `#${it.id} ${pct}%`;
+      else text = `${it.label}${it.note ? ' ' + it.note : ''} ${pct}%`;
+      tag(text, x, y, color, it.alert ? '#fff' : '#0e0f10', fs);
+    }
+  }
+
+  if (S.snaps.length) {
+    for (const e of S.snaps.splice(0)) snapshot(e);
+  }
+  updateBar();
+}
+function snapshot(entry) {
+  try {
+    const mk = (w, q) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * view.height / view.width);
+      c.getContext('2d').drawImage(view, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', q);
+    };
+    entry.thumb = mk(240, 0.7); entry.full = mk(Math.min(960, view.width), 0.8);
+    renderLog();
+  } catch (e) { /* ignore */ }
+}
+
+/* ------------------------------------------------------------------ log */
+function addLog(ev, live) {
+  const entry = Object.assign({}, ev);
+  S.log.unshift(entry);
+  if (S.log.length > 60) S.log.length = 60;
+  if (live) S.snaps.push(entry);
+  renderLog();
+}
+function renderLog() {
+  const ul = $('#log'); ul.textContent = '';
+  if (!S.log.length) {
+    const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No alerts yet.'; ul.appendChild(li); return;
+  }
+  for (const e of S.log) {
+    const li = document.createElement('li');
+    let thumb;
+    if (e.thumb) { thumb = document.createElement('img'); thumb.src = e.thumb; thumb.alt = ''; } else { thumb = document.createElement('div'); thumb.className = 'ph'; }
+    const box = document.createElement('div');
+    const t = document.createElement('div'); t.className = 't ' + e.type; t.textContent = e.title || NAMES[e.type] || e.type;
+    const m = document.createElement('div'); m.className = 'm';
+    m.textContent = `${new Date(e.ts || Date.now()).toLocaleTimeString()}  ${Math.round((e.conf || 0) * 100)}%  ${e.label || ''}`;
+    box.append(t, m); li.append(thumb, box);
+    if (e.full) li.addEventListener('click', () => { $('#shot').src = e.full; $('#shotdlg').showModal(); });
+    ul.appendChild(li);
+  }
+}
+$('#shotdlg').addEventListener('click', () => $('#shotdlg').close());
+$('#clearBtn').addEventListener('click', () => { S.log = []; renderLog(); fetch('/api/events', { method: 'DELETE' }).catch(() => {}); });
+$('#exportBtn').addEventListener('click', () => {
+  const rows = [['time', 'type', 'label', 'confidence', 'source']].concat(
+    S.log.map((e) => [e.ts, e.type, (e.label || '').replace(/"/g, "'"), e.conf, e.source || '']));
+  const csv = rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'sentinel-alerts.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+/* ------------------------------------------------------------------ live (camera / local file) */
+function connectLive() {
+  const ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+  ws.binaryType = 'arraybuffer'; S.ws = ws;
+  ws.onopen = () => { S.wsTry = 0; S.sent.clear(); S.lastAck = performance.now(); setMsg(''); sendSettings(); pump(); };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') return;
+    const p = JSON.parse(e.data);
+    if (p.t === 'result' || p.t === 'error') {
+      const now = performance.now(), t0 = S.sent.get(p.seq);
+      if (t0 !== undefined) S.rtt = S.rtt ? S.rtt * 0.8 + (now - t0) * 0.2 : now - t0;
+      for (const k of [...S.sent.keys()]) if (k <= p.seq) S.sent.delete(k);
+      S.lastAck = now;
+      if (now - S.lastAdapt > 2000) {
+        S.lastAdapt = now;
+        if (S.rtt > 320 && S.sendW > 320) S.sendW -= 64; else if (S.rtt < 140 && S.sendW < 640) S.sendW += 64;
+      }
+      if (p.t === 'result') handleResult(p); else setMsg(p.msg || 'Server error');
+    }
+  };
+  ws.onclose = () => {
+    if (S.ws !== ws || !S.running || S.kind !== 'live') return;
+    S.wsTry++;
+    if (S.wsTry > 10) { setMsg('Connection lost. Press Stop, then start again.'); return; }
+    setMsg('Reconnecting…');
+    setTimeout(() => { if (S.ws === ws && S.running && S.kind === 'live') connectLive(); }, Math.min(4000, 400 * S.wsTry));
+  };
+}
+let pumping = false;
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (S.running && S.kind === 'live' && S.ws && S.ws.readyState === 1) {
+      const now = performance.now();
+      if (S.sent.size && now - S.lastAck > 4000) S.sent.clear();
+      const ready = video.readyState >= 2 && !video.paused && !video.ended && video.videoWidth > 0;
+      if (ready && S.sent.size < 2 && now - S.lastSend >= 40 && S.ws.bufferedAmount < 300000) await sendFrame();
+      else await new Promise((r) => setTimeout(r, 8));
+    }
+  } finally { pumping = false; }
+}
+async function sendFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const w = Math.min(S.sendW, vw), h = Math.round(w * vh / vw);
+  if (cap.width !== w || cap.height !== h) { cap.width = w; cap.height = h; }
+  cctx.drawImage(video, 0, 0, w, h);
+  const blob = await new Promise((r) => cap.toBlob(r, 'image/jpeg', 0.62));
+  if (!blob || !S.ws || S.ws.readyState !== 1) return;
+  const body = new Uint8Array(await blob.arrayBuffer());
+  const out = new Uint8Array(4 + body.length);
+  const seq = ++S.seq;
+  new DataView(out.buffer).setUint32(0, seq >>> 0);
+  out.set(body, 4);
+  S.ws.send(out);
+  S.sent.set(seq, performance.now()); S.lastSend = performance.now();
+}
+
+/* ------------------------------------------------------------------ stream (demo / server-decoded file) */
+function connectStream(src) {
+  const ws = new WebSocket(`${proto}://${location.host}/ws/stream?src=${encodeURIComponent(src)}`);
+  ws.binaryType = 'arraybuffer'; S.ws = ws;
+  ws.onopen = () => sendSettings();
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string') {
+      const p = JSON.parse(e.data);
+      if (p.t === 'result') S.meta = p;
+      else if (p.t === 'end') { S.paused = true; $('#pauseBtn').textContent = 'Replay'; setActive([]); }
+      else if (p.t === 'error') { setMsg(p.msg || 'Stream error'); stopAll(); }
+      return;
+    }
+    const meta = S.meta; S.meta = null;
+    S.chain = S.chain.then(async () => {
+      try {
+        const bmp = await createImageBitmap(new Blob([e.data], { type: 'image/jpeg' }));
+        if (S.bitmap && S.bitmap.close) S.bitmap.close();
+        S.bitmap = bmp;
+      } catch (err) { /* skip bad frame */ }
+      if (meta) { S.progress = meta.p || 0; handleResult(meta); }
+    });
+  };
+  ws.onclose = () => { if (S.ws === ws && S.running && S.kind === 'stream' && !S.paused) { setMsg('Connection lost.'); } };
+}
+
+/* ------------------------------------------------------------------ session control */
+function stopAll() {
+  S.token++; S.running = false; S.kind = null; S.paused = false;
+  if (S.ws) { const w = S.ws; S.ws = null; try { w.close(); } catch (e) { /* closed */ } }
+  if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; }
+  video.pause(); video.removeAttribute('src'); video.srcObject = null; video.load();
+  if (S.objUrl) { URL.revokeObjectURL(S.objUrl); S.objUrl = null; }
+  if (S.bitmap && S.bitmap.close) S.bitmap.close();
+  S.bitmap = null; S.items.clear(); S.sent.clear(); S.progress = 0;
+  setActive([]); renderIdle(); $('#bar').hidden = true;
+}
+function began(kind) {
+  S.running = true; S.kind = kind; S.paused = false;
+  $('#idle').hidden = true; $('#bar').hidden = false;
+  $('#pauseBtn').hidden = S.mode === 'camera'; $('#scrub').hidden = S.mode === 'camera';
+  $('#scrub').disabled = kind === 'stream';
+  $('#pauseBtn').textContent = 'Pause';
+}
+async function startCamera() {
+  Siren.unlock(); stopAll(); const tok = S.token; setMsg('');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setMsg('This browser blocks camera access on insecure pages. Open the https:// address.'); return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+    if (tok !== S.token) { stream.getTracks().forEach((t) => t.stop()); return; }
+    S.stream = stream; video.srcObject = stream; video.muted = true;
+    await video.play();
+    began('live'); connectLive();
+  } catch (e) {
+    const name = e && e.name;
+    setMsg(name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in the address bar and try again.'
+      : name === 'NotFoundError' ? 'No camera found on this device.'
+      : `Could not start the camera (${name || 'error'}).`);
+  }
+}
+async function startFile(file) {
+  Siren.unlock(); setMode('file'); stopAll(); const tok = S.token; setMsg('');
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  let playable = !['avi', 'wmv', 'flv'].includes(ext);
+  if (playable) {
+    S.objUrl = URL.createObjectURL(file);
+    video.srcObject = null; video.src = S.objUrl; video.loop = false; video.muted = true;
+    try {
+      await new Promise((res, rej) => {
+        const to = setTimeout(() => rej(new Error('timeout')), 6000);
+        video.onloadeddata = () => { clearTimeout(to); res(); };
+        video.onerror = () => { clearTimeout(to); rej(new Error('unsupported')); };
+      });
+      await video.play();
+      playable = video.videoWidth > 0;
+    } catch (e) { playable = false; }
+  }
+  if (tok !== S.token) return;
+  if (playable) { began('live'); connectLive(); return; }
+  if (S.objUrl) { URL.revokeObjectURL(S.objUrl); S.objUrl = null; }
+  setMsg('Your browser cannot play this format, so the server will decode it. Uploading…');
+  const fd = new FormData(); fd.append('file', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/upload');
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable && tok === S.token) setMsg(`Uploading ${Math.round(100 * e.loaded / e.total)}%`); };
+  xhr.onerror = () => { if (tok === S.token) setMsg('Upload failed. Check your connection and try again.'); };
+  xhr.onload = () => {
+    if (tok !== S.token) return;
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch (e) { /* not json */ }
+    if (xhr.status !== 200) { setMsg(data.detail || 'Upload failed.'); return; }
+    setMsg(''); began('stream'); connectStream('file:' + data.id);
+  };
+  xhr.send(fd);
+}
+function startDemo(id) {
+  Siren.unlock(); stopAll(); setMsg(''); began('stream'); connectStream('demo:' + id);
+}
+
+/* ------------------------------------------------------------------ bar / controls */
+function updateBar() {
+  if (!S.running) return;
+  let pos = 0;
+  if (S.kind === 'live' && S.mode === 'file' && video.duration) pos = video.currentTime / video.duration;
+  else if (S.kind === 'stream') pos = S.progress;
+  if (S.mode !== 'camera' && document.activeElement !== $('#scrub')) $('#scrub').value = Math.round(pos * 1000);
+  $('#stats').textContent = `${S.fps ? S.fps.toFixed(0) : '–'} fps · ${S.ms ? Math.round(S.ms) : '–'} ms` + (S.kind === 'live' ? ` · ${Math.min(S.sendW, video.videoWidth || S.sendW)}px` : '');
+}
+function togglePause() {
+  if (!S.running || S.mode === 'camera') return;
+  if (S.kind === 'live') {
+    if (video.ended) { video.currentTime = 0; video.play(); sendWS({ t: 'reset' }); S.paused = false; }
+    else if (video.paused) { video.play(); S.paused = false; } else { video.pause(); S.paused = true; }
+  } else {
+    if ($('#pauseBtn').textContent === 'Replay') { stopAll(); setMsg('Finished. Choose the video again to replay it.'); return; }
+    S.paused = !S.paused; sendWS({ t: S.paused ? 'pause' : 'resume' });
+  }
+  $('#pauseBtn').textContent = S.paused ? 'Resume' : 'Pause';
+}
+video.addEventListener('ended', () => { if (S.kind === 'live') { S.paused = true; $('#pauseBtn').textContent = 'Replay'; setActive([]); } });
+video.addEventListener('seeked', () => { if (S.kind === 'live') sendWS({ t: 'reset' }); });
+$('#scrub').addEventListener('input', (e) => { if (S.kind === 'live' && video.duration) video.currentTime = (e.target.value / 1000) * video.duration; });
+$('#stopBtn').addEventListener('click', () => { stopAll(); setMsg(''); });
+$('#pauseBtn').addEventListener('click', togglePause);
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+  if (e.key === 'm' || e.key === 'M') $('#muteBtn').click();
+});
+
+/* ------------------------------------------------------------------ idle overlay + modes */
+function renderIdle() {
+  const idle = $('#idle'); idle.hidden = false; idle.textContent = '';
+  const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; };
+  if (S.mode === 'camera') {
+    const b = mk('button', 'btn', 'Start camera'); b.addEventListener('click', startCamera);
+    idle.append(b, mk('p', '', 'Your video plays locally at full speed. Small frames are analysed on the server and boxes are drawn on top.'));
+  } else if (S.mode === 'file') {
+    const b = mk('button', 'btn', 'Choose a video'); b.addEventListener('click', () => $('#picker').click());
+    idle.append(b, mk('p', '', 'or drop a file here. MP4, MOV, WebM, MKV and AVI are supported.'));
+  } else {
+    const chips = mk('div', 'chips');
+    for (const d of DEMOS) { const b = mk('button', 'btn ghost', d.title); b.addEventListener('click', () => { S.lastDemo = d.id; startDemo(d.id); }); chips.appendChild(b); }
+    idle.append(chips, mk('p', '', 'Built-in test feeds. Fire and smoke are generated; the people feeds use real photos.'));
+  }
+}
+function setMode(m) {
+  S.mode = m;
+  document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
+}
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.mode === S.mode && !S.running) return;
+  setMode(b.dataset.mode); stopAll(); setMsg('');
+}));
+$('#picker').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) startFile(f); });
+const stage = $('#stage');
+['dragenter', 'dragover'].forEach((n) => stage.addEventListener(n, (e) => { e.preventDefault(); $('#idle').classList.add('drag'); }));
+['dragleave', 'drop'].forEach((n) => stage.addEventListener(n, (e) => { e.preventDefault(); $('#idle').classList.remove('drag'); }));
+stage.addEventListener('drop', (e) => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) startFile(f); });
+
+/* ------------------------------------------------------------------ zone drawing */
+function toNorm(e) {
+  const r = view.getBoundingClientRect();
+  const s = Math.min(r.width / view.width, r.height / view.height);
+  const dw = view.width * s, dh = view.height * s, ox = (r.width - dw) / 2, oy = (r.height - dh) / 2;
+  const c = (v) => Math.min(1, Math.max(0, v));
+  return [c((e.clientX - r.left - ox) / dw), c((e.clientY - r.top - oy) / dh)];
+}
+view.addEventListener('pointerdown', (e) => {
+  if (!S.running || e.button !== 0) return;
+  view.setPointerCapture(e.pointerId); S.dragStart = toNorm(e); S.drag = null;
+});
+view.addEventListener('pointermove', (e) => {
+  if (!S.dragStart) return;
+  const [x, y] = toNorm(e), [sx, sy] = S.dragStart;
+  S.drag = [Math.min(x, sx), Math.min(y, sy), Math.max(x, sx), Math.max(y, sy)];
+});
+function endDrag() {
+  const d = S.drag; S.dragStart = null; S.drag = null;
+  if (d && (d[2] - d[0]) * (d[3] - d[1]) > 0.005) { S.zone = d; sendSettings(); renderZone(); }
+}
+view.addEventListener('pointerup', endDrag);
+view.addEventListener('pointercancel', () => { S.dragStart = null; S.drag = null; });
+view.addEventListener('dblclick', () => { S.zone = null; sendSettings(); renderZone(); });
+$('#zoneClear').addEventListener('click', () => { S.zone = null; sendSettings(); renderZone(); });
+function renderZone() {
+  $('#zoneClear').hidden = !S.zone;
+  $('#zoneHint').textContent = S.zone ? 'Zone active. Drag again to redraw, or double-click the video to clear.'
+    : 'Drag on the video to mark an area. Anyone whose feet enter it raises an intrusion alert.';
+}
+
+/* ------------------------------------------------------------------ settings UI */
+let settingsTimer = null;
+function persist() { store.set('sentinel.settings', S.settings); }
+document.querySelectorAll('input[type=checkbox][data-k]').forEach((el) => {
+  el.checked = !!S.settings[el.dataset.k];
+  el.addEventListener('change', () => { S.settings[el.dataset.k] = el.checked; persist(); sendSettings(); });
+});
+document.querySelectorAll('input[type=range][data-k]').forEach((el) => {
+  const out = el.parentElement.querySelector('output');
+  const show = () => { const v = Number(el.value); out.textContent = el.dataset.k === 'bag_seconds' ? `${v}s` : `${Math.round(v * 100)}%`; };
+  el.value = S.settings[el.dataset.k]; show();
+  el.addEventListener('input', () => {
+    S.settings[el.dataset.k] = Number(el.value); show(); persist();
+    clearTimeout(settingsTimer); settingsTimer = setTimeout(sendSettings, 120);
+  });
+});
+function renderMute() { $('#muteBtn').textContent = S.muted ? 'Sound off' : 'Sound on'; }
+$('#muteBtn').addEventListener('click', () => { S.muted = !S.muted; store.set('sentinel.muted', S.muted); renderMute(); if (S.muted) Siren.stop(); else if (S.active.length) { Siren.unlock(); Siren.start(); } });
+
+/* ------------------------------------------------------------------ self-test + health */
+$('#testBtn').addEventListener('click', async () => {
+  const dlg = $('#testdlg'), ul = $('#tests'); ul.textContent = '';
+  const li = document.createElement('li'); li.style.gridTemplateColumns = '1fr'; li.textContent = 'Running tests…'; ul.appendChild(li);
+  dlg.showModal();
+  try {
+    const r = await (await fetch('/api/selftest', { method: 'POST' })).json();
+    ul.textContent = '';
+    const icon = { pass: '✓', fail: '✕', warn: '!', skip: '–' };
+    for (const t of r.results) {
+      const row = document.createElement('li');
+      const a = document.createElement('span'); a.className = t.status; a.textContent = icon[t.status] || '?';
+      const b = document.createElement('span'); b.textContent = t.name;
+      const c = document.createElement('span'); c.className = 'd'; c.textContent = t.detail;
+      row.append(a, b, c); ul.appendChild(row);
+    }
+  } catch (e) { ul.textContent = ''; const row = document.createElement('li'); row.style.gridTemplateColumns = '1fr'; row.textContent = 'Could not reach the server.'; ul.appendChild(row); }
+});
+$('#testClose').addEventListener('click', () => $('#testdlg').close());
+
+async function pollHealth() {
+  let delay = 4000;
+  try {
+    const h = await (await fetch('/health', { cache: 'no-store' })).json();
+    const m = h.models || {};
+    if (!h.ready) $('#models').textContent = `Loading models (${h.phase}). Fire and smoke already run on OpenCV.`;
+    else {
+      $('#models').textContent = `People ${m.coco && m.coco.loaded ? 'ready' : 'unavailable'} · fire ${m.fire && m.fire.loaded ? 'model' : 'OpenCV'} · weapons ${m.weapon && m.weapon.loaded ? 'model' : 'knives only'}`;
+      delay = 20000;
+    }
+  } catch (e) { $('#models').textContent = 'Server unreachable. Retrying…'; }
+  setTimeout(pollHealth, delay);
+}
+
+/* ------------------------------------------------------------------ boot */
+(async function boot() {
+  renderMute(); renderZone(); renderIdle(); renderLog(); pollHealth();
+  try {
+    const ev = await (await fetch('/api/events?limit=30')).json();
+    for (const e of ev) addLog(e, false);
+  } catch (e) { /* no history */ }
+  requestAnimationFrame(frame);
+})();
+})();
+</script>
+</body>
+</html>
